@@ -1,187 +1,172 @@
-# ROS 2 Kinematic Transform Nodes (Ackermann and Differential Drive)
+# ROS 2 Kinematika (Ackermann-kormányzás és differenciálhajtás)
 
-This document describes two ROS 2 nodes that simulate robot kinematics and publish transforms (`tf`) for visualization and downstream processing:
+Ez a dokumentum két ROS 2 node működését írja le, amelyek szimulálják a robotok kinematikáját és `tf` transzformációkat publikálnak vizualizációhoz és további feldolgozáshoz:
 
-- **Ackermann Steering TF Node**: car-like geometry; front wheels steer, all wheels roll.
-- **Differential Drive TF Node**: two independently driven wheels; turning by differential speeds.
+- **Ackermann Steering TF Node**: autószerű geometria; az első kerekek kormányoznak, mindegyik kerék gördül.
+- **Differenciál Drive TF Node**: két függetlenül hajtott kerék; kanyarodás a jobb- és baloldali kerekek szögsebességének különbségével valósul meg.
 
-Both nodes:
-- Subscribe to `cmd_vel` (`geometry_msgs/Twist`) for velocity inputs.
-- Integrate a planar pose `(x, y, yaw)` in a fixed `map` frame.
-- Broadcast `tf` frames for the robot base and wheels for RViz or other consumers.
+Mindkét node:
+- Feliratkozik a `cmd_vel` (`geometry_msgs/Twist`) topikra a sebességparancsok fogadásához.
+- Számolja és integrálja a síkbeli robotpozíciót `(x, y, yaw)` a `map` fix keretben.
+- `tf` transzformációkat küld a robot bázisáról és kerekeiről, amelyeket RViz-ben lehet vizualizálni.
 
 ---
 
-## Common Requirements
+## Követelmények
 
 - ROS 2 (rclpy)
-- Packages: `geometry_msgs`, `tf2_ros`, `tf_transformations`
-- Fixed frame: `map`
-- Base frame: `base_link`  
-  (Origin conventions described per node below.)
+- Könyvtárak: `geometry_msgs`, `tf2_ros`, `tf_transformations`
+- Fix keret: `map`
+- Bázis keret: `base_link`  
+  (Az origó helyzete a robot típustól függ, lásd alább.)
 
 ---
 
 ## 1) Ackermann Steering TF Node
 
-### Purpose and Behavior
+### Cél és működés
 
-A simple Ackermann vehicle model that:
-- Interprets `cmd_vel.linear.x` as forward speed \( v \) [m/s].
-- Interprets `cmd_vel.angular.z` as **steering angle** \( \delta \) [rad], clamped to \([-\text{max\_steer}, +\text{max\_steer}]\).
-- Updates the pose using the bicycle model:
-  \[
+Egy egyszerű Ackermann járműmodell:
+- A `cmd_vel.linear.x` a haladási sebességet adja \( v \) [m/s].
+- A `cmd_vel.angular.z` a **kormányzási szög** \( \delta \) [rad] (korlátozva a megengedett tartomány szerint).
+- A jármű pozícióját az alábbi egyenletekkel számolja:
   R = \frac{L}{\tan\delta}, \qquad \omega = \frac{v}{R},
   \]
-  where \(L\) is the wheelbase and \(\omega\) is the yaw rate.
-- Publishes `map → base_link` and per‑wheel frames. Front wheels steer about \(z\) and roll about \(y\); rear wheels roll about \(y\).
+  ahol \(L\) a tengelytáv, \(\omega\) a szögsebesség.
+- Publikálja a `map → base_link` transzformációt és a kerekek pozícióját:
+  - hátsó kerekek: csak gördülnek,
+  - első kerekek: kormányoznak és gördülnek.
 
-### Frame and Geometry Conventions
+### Frame-ek és geometria
 
-- `base_link` is located at the **rear axle center** (because rear wheels are at \(x=0\) and front wheels at \(x=L\)).
-- Track width is the lateral distance between left/right wheels; left wheels are at \(+\,\text{track}/2\), right wheels at \(-\,\text{track}/2\).
-- Wheel rolling axis is the local \(y\) axis; steering axis is \(z\).
+- `base_link`: a hátsó tengely közepénél van.
+- Nyomtáv (`track`): bal kerék `+track/2`, jobb kerék `-track/2`.
+- A kerekek a helyi y tengely körül forognak (gördülés), a kormányzás az alváz z tengelye körül történik.
 
-### Parameters
+### Paraméterek
 
-- `wheelbase` \(L\) [m]: front–rear axle distance (default: 0.3)
-- `track` [m]: left–right wheel separation (default: 0.2)
-- `wheel_radius` \(r\) [m] (default: 0.05)
-- `dt` [s]: integration period (default: 0.05)
-- `max_steer` [rad]: steering limit (default: ±35°)
+- `wheelbase` \(L\): tengelytáv (alapértelmezett: 0.3 m)
+- `track`: nyomtáv (alapértelmezett: 0.2 m)
+- `wheel_radius` \(r\): keréksugár (alapértelmezett: 0.05 m)
+- `dt`: időlépés (alapértelmezett: 0.05 s)
+- `max_steer`: maximális kormányzási szög (alapértelmezett: ±35°)
 
-### Topics
+### Topikok
 
-- Subscribed: `/cmd_vel` (`geometry_msgs/Twist`)
-  - `linear.x` → forward speed \(v\)
-  - `angular.z` → requested steering angle \(\delta\) (clamped)
+- `cmd_vel` (Twist):
+  - `linear.x` → sebesség \(v\)
+  - `angular.z` → kormányzási szög \(\delta\)
 
-### Published `tf` Frames
+### Publikált TF-ek
 
-- `map → base_link` (pose)
-- `base_link → rear_left_wheel`, `rear_right_wheel` (roll about \(y\))
-- `base_link → front_left_wheel`, `front_right_wheel` (steer about \(z\) then roll about \(y\))
+- `map → base_link`
+- `base_link → rear_left_wheel`, `rear_right_wheel`
+- `base_link → front_left_wheel`, `front_right_wheel`
 
-### Kinematic Details
+### Kinematika
 
-- Forward Euler integration:
+- Euler integráció:
   \[
   x \leftarrow x + v\cos(\psi)\,dt,\quad
   y \leftarrow y + v\sin(\psi)\,dt,\quad
   \psi \leftarrow \psi + \omega\,dt.
   \]
-- Front wheel path radii:
+- Első kerekek pályasugara:
   \[
-  R_\text{left} = \sqrt{\bigl(R - \tfrac{\text{track}}{2}\bigr)^2 + L^2},\quad
-  R_\text{right} = \sqrt{\bigl(R + \tfrac{\text{track}}{2}\bigr)^2 + L^2}.
+  R_\text{bal} = \sqrt{\bigl(R - \tfrac{\text{track}}{2}\bigr)^2 + L^2},\quad
+  R_\text{jobb} = \sqrt{\bigl(R + \tfrac{\text{track}}{2}\bigr)^2 + L^2}.
   \]
-  Corresponding wheel linear speeds are \(|\omega|R_\text{left/right}\) with the sign of \(v\); angular wheel speeds are divided by \(r\).
 
+### Megjegyzések
 
-### Notes and Caveats
-
-- The node assumes **no slip** and a flat plane.
-- `cmd_vel.angular.z` is treated as **steering angle** for this node (not yaw rate). This differs from the typical interpretation in mobile bases; ensure your command source matches this convention.
-- The quaternion multiplication order implements “steer first, then roll in the steered frame,” consistent with the code comments.
+- Feltételezi: nincs megcsúszás, sík terep.
+- Fontos: itt `angular.z` a kormányzási szög, nem a szögsebesség!
 
 ---
 
-## 2) Differential Drive TF Node
+## 2) Differenciál Drive TF Node
 
-### Purpose and Behavior
+### Cél és működés
 
-A planar differential drive model that:
-- Interprets `cmd_vel.linear.x` as forward speed \( v \) [m/s].
-- Interprets `cmd_vel.angular.z` as yaw rate \( \omega \) [rad/s].
-- Computes left/right wheel linear speeds:
+Egy egyszerű differenciálhajtású robotmodell:
+- `cmd_vel.linear.x` → előremeneti sebesség \( v \) [m/s].
+- `cmd_vel.angular.z` → szögsebesség \( \omega \) [rad/s].
+- Kerekek sebessége:
   \[
-  v_l = v - \frac{b}{2}\,\omega,\qquad v_r = v + \frac{b}{2}\,\omega,
+  v_l = v - \tfrac{b}{2}\omega,\quad v_r = v + \tfrac{b}{2}\omega
   \]
-  where \(b\) is the track (wheel separation).
-- Integrates pose with Euler method and publishes `map → base_link`, `base_link → left_wheel`, `base_link → right_wheel`.
+- Euler integrációval számolja a pozíciót, és publikálja a `tf`-eket:
+  - `map → base_link`,
+  - `base_link → left_wheel`, `right_wheel`.
 
-### Frame and Geometry Conventions
+### Keretek és geometria
 
-- `base_link` is centered midway between the wheels on the axle line (rear/only axle).
-- Left wheel is at \(+b/2\) in \(y\); right wheel at \(-b/2\).
-- Wheels roll about their local \(y\) axes.
+- `base_link`: a két hajtott kerék középpontjában van.
+- Bal kerék: `+b/2` y irányban.
+- Jobb kerék: `-b/2` y irányban.
+- Kerekek a saját y tengelyük körül forognak.
 
-### Parameters
+### Paraméterek
 
-- `wheel_radius` \(r\) [m] (default: 0.05)
-- `track` \(b\) [m] (default: 0.3)
-- `dt` [s]: integration period (default: 0.05)
+- `wheel_radius` \(r\): keréksugár (alapértelmezett: 0.05 m)
+- `track` \(b\): tengelyszélesség (alapértelmezett: 0.3 m)
+- `dt`: időlépés (alapértelmezett: 0.05 s)
 
-### Topics
+### Topikok
 
-- Subscribed: `/cmd_vel` (`geometry_msgs/Twist`)
-  - `linear.x` → forward speed \(v\)
-  - `angular.z` → yaw rate \(\omega\)
+- `cmd_vel`:
+  - `linear.x` → \(v\)
+  - `angular.z` → \(\omega\)
 
-### Published `tf` Frames
+### Publikált TF-ek
 
-- `map → base_link` (pose)
-- `base_link → left_wheel`, `right_wheel` (roll about \(y\))
+- `map → base_link`
+- `base_link → left_wheel`, `right_wheel`
 
-### Notes and Caveats
+### Megjegyzések
 
-- Assumes **no slip** and a flat plane.
-- `cmd_vel.angular.z` is the **yaw rate** for this node (the conventional interpretation).
+- Feltételezi: nincs megcsúszás, sík terep.
+- `angular.z` jelentése: itt **valóban a szögsebesség**.
 
 ---
 
-## Running and Visualizing
+## Használat és vizualizáció
 
-### Launch
-
-Assuming both scripts are in a ROS 2 Python package and installed with entry points:
+### Indítás
 
 ```bash
-# Ackermann
 ros2 run <package_name> ackermann_tf
-
-# Differential drive
 ros2 run <package_name> diffdrive_tf
 ```
 
-Alternatively, run as executable scripts if your environment is set appropriately.
-
-### Send Test Commands
-
-In separate terminals:
+### Tesztparancsok
 
 ```bash
-# For Ackermann (angular.z is steering angle, e.g., 0.3 rad)
+# Ackermann (angular.z = kormányzási szög)
 ros2 topic pub -r 10 /cmd_vel geometry_msgs/Twist "{linear: {x: 0.5}, angular: {z: 0.3}}"
 
-# For Differential Drive (angular.z is yaw rate, e.g., 0.6 rad/s)
+# Differenciál (angular.z = szögsebesség)
 ros2 topic pub -r 10 /cmd_vel geometry_msgs/Twist "{linear: {x: 0.4}, angular: {z: 0.6}}"
 ```
 
 ### RViz
 
-1. Start RViz and set Fixed Frame to `map`.
-2. Add a **TF** display to visualize the frames.
-3. Optionally add **Axes** or **RobotModel** (if you provide URDF with matching frame names).
+1. Fixed Frame: `map`.
+2. TF display hozzáadása.
+3. Opcionálisan tengelyek és URDF modell megjelenítése.
 
 ---
 
-## Parameter Overrides
-
-You can override parameters at runtime:
+## Paraméterek felülírása
 
 ```bash
-# Example: Ackermann with longer wheelbase and wider track
-ros2 run <package_name> ackermann_tf --ros-args -p wheelbase:=0.45 -p track:=0.25 -p max_steer:=0.5235987756
-
-# Example: Differential drive with different track and wheel radius
-ros2 run <package_name> diffdrive_tf --ros-args -p track:=0.36 -p wheel_radius:=0.06
+# Példa: Ackermann nagyobb tengelytávval
+ros2 run <package_name> ackermann_tf --ros-args -p wheelbase:=0.45 -p track:=0.25
 ```
 
-Or via YAML:
+YAML fájlból:
 
 ```yaml
-# params.yaml
 ackermann_tf:
   ros__parameters:
     wheelbase: 0.45
@@ -197,21 +182,139 @@ diffdrive_tf:
     dt: 0.05
 ```
 
-```bash
-ros2 run <package_name> ackermann_tf --ros-args --params-file params.yaml
-ros2 run <package_name> diffdrive_tf  --ros-args --params-file params.yaml
+---
+
+# Hallgatói feladatok
+
+### 1. Paraméterek hatásának vizsgálata
+- Futtassa a node-okat különböző `wheelbase`, `track`, `wheel_radius` értékekkel.
+- Írja le, hogyan változik a mozgás.
+
+### 2. Egyenes és íves mozgás tesztelése
+- Publikáljon `cmd_vel` parancsokat egyenes haladáshoz és kanyarodáshoz.
+- Hasonlítsa össze Ackermann és differenciál hajtás esetén a kerékmozgásokat.
+
+### 3. Differenciálhajtás – kód kiegészítése
+Adott kódrészlet:
+
+```python
+v_l = self.v - (self.track/2.0)*self.omega
+v_r = self.v + (self.track/2.0)*self.omega
+
+# TODO: számítsa ki a kerék szögsebességeket
+w_l = ...
+w_r = ...
+
+self.theta_l += ...
+self.theta_r += ...
 ```
+
+**Feladat:** egészítse ki a hiányzó sorokat.
+
+### 4. Ackermann hajtás – kód kiegészítése
+Adott kódrészlet:
+
+```python
+if abs(self.delta) > 1e-3:
+    R = 
+    omega = 
+    R_left = math.sqrt((R - self.track/2)**2 + self.L**2)
+    R_right = math.sqrt((R + self.track/2)**2 + self.L**2)
+    v_left  = abs(omega) * R_left * math.copysign(1.0, self.v)
+    v_right = abs(omega) * R_right * math.copysign(1.0, self.v)
+else:
+    v_left = v_right = self.v
+
+# TODO: számítsa ki a szögsebességeket
+w_left = ...
+w_right = ...
+
+self.theta_fl += ...
+self.theta_fr += ...
+```
+
+### 5. TF transzformáció kiegészítése
+Adott kódrészlet:
+
+```python
+tw = TransformStamped()
+tw.header.frame_id = 'base_link'
+tw.child_frame_id = 'left_wheel'
+
+# TODO: pozíció és forgatás
+tw.transform.translation.x = ...
+tw.transform.translation.y = ...
+qroll = tf_transformations.quaternion_from_euler(0, ..., 0)
+tw.transform.rotation.x, tw.transform.rotation.y, tw.transform.rotation.z, tw.transform.rotation.w = qroll
+```
+
+**Feladat:** töltse ki a fordítást és a forgatást a bal kerékhez.
+
+
+## Megoldások
+
+### 3. feladat – Differenciál hajtás: kerék szögsebessége
+
+**Kitöltendő rész helyes megoldása:**
+```python
+v_l = self.v - (self.track/2.0)*self.omega
+v_r = self.v + (self.track/2.0)*self.omega
+
+w_l = v_l / self.r
+w_r = v_r / self.r
+
+self.theta_l += w_l * self.dt
+self.theta_r += w_r * self.dt
+```
+
+**Rövid indoklás:**  
+A kerék peremének lineáris sebessége \( v = \omega r \), ezért \( \omega = v/r \).  
+A szögelfordulásokat Euler-lépéssel integráljuk:  
+\[
+\theta \leftarrow \theta + \omega \cdot dt
+\]
 
 ---
 
-## Limitations and Extensions
+### 4. feladat – Ackermann hajtás: első kerekek szögsebessége
 
-- The models neglect dynamics (no acceleration limits, tire slip, or compliance).
-- Time integration is explicit Euler; small `dt` values reduce discretization error.
-- For visualization with a URDF, ensure your wheel link names match:
-  - Ackermann: `front_left_wheel`, `front_right_wheel`, `rear_left_wheel`, `rear_right_wheel`
-  - Differential: `left_wheel`, `right_wheel`
-- You can extend the nodes to:
-  - Publish odometry (`nav_msgs/Odometry`) and a `map → odom` transform.
-  - Accept wheel commands (RPM) and back‑compute \(v,\omega\).
-  - Incorporate noise for realism in simulation.
+**Kitöltendő rész helyes megoldása:**
+```python
+
+if abs(self.delta) > 1e-3:
+    R = self.L / math.tan(self.delta)
+    omega = self.v / R
+    R_left = math.sqrt((R - self.track/2)**2 + self.L**2)
+    R_right = math.sqrt((R + self.track/2)**2 + self.L**2)
+    v_left  = abs(omega) * R_left * math.copysign(1.0, self.v)
+    v_right = abs(omega) * R_right * math.copysign(1.0, self.v)
+else:
+    v_left = v_right = self.v
+
+w_left  = v_left  / self.r
+w_right = v_right / self.r
+
+self.theta_fl += w_left  * self.dt
+self.theta_fr += w_right * self.dt
+```
+
+**Rövid indoklás:**  
+Kanyarban a belső és külső első kerék más-más pályasugáron halad, ezért a peremi lineáris sebességük eltér.  
+A szögsebesség mindkét esetben \( \omega = v/r \), majd Euler-integrációval frissítjük a szögeket.
+
+---
+
+### 5. feladat – TF transzformáció kiegészítése (bal kerék példa, differenciál)
+
+**Kitöltendő rész helyes megoldása:**
+```python
+tw.transform.translation.x = 0.0
+tw.transform.translation.y = self.track / 2.0
+
+qroll = tf_transformations.quaternion_from_euler(0, self.theta_l, 0)
+tw.transform.rotation.x, tw.transform.rotation.y, tw.transform.rotation.z, tw.transform.rotation.w = qroll
+```
+
+**Megjegyzés:**  
+- A bal kerék laterális eltolása \( +\tfrac{\text{track}}{2} \), a jobb keréké \( -\tfrac{\text{track}}{2} \).  
+- A gördülés a helyi \(y\) tengely körüli forgatásnak felel meg, ezért `quaternion_from_euler(0, theta, 0)`.  
