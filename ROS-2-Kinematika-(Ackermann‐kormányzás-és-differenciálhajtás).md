@@ -148,57 +148,137 @@ $$
 
 ---
 
-## Megoldások (képletek javítva)
+# Hallgatói feladatok
 
-### 3. feladat – Differenciál hajtás
+### 1. Paraméterek hatásának vizsgálata
+- Futtassa a node-okat különböző `wheelbase`, `track`, `wheel_radius` értékekkel.
+- Írja le, hogyan változik a mozgás.
 
+### 2. Egyenes és íves mozgás tesztelése
+- Publikáljon `cmd_vel` parancsokat egyenes haladáshoz és kanyarodáshoz.
+- Hasonlítsa össze Ackermann-kormányzás és differenciálhajtás esetén a kerékmozgásokat.
+
+### 3. Differenciálhajtás – kód kiegészítése
+Adott kódrészlet:
+
+```python
+v_l = self.v - (self.track/2.0)*self.omega
+v_r = self.v + (self.track/2.0)*self.omega
+
+# TODO: számítsa ki a kerék szögsebességeket
+w_l = ...
+w_r = ...
+
+self.theta_l += ...
+self.theta_r += ...
+```
+
+**Feladat:** egészítse ki a hiányzó sorokat.
+
+### 4. Ackermann-kormányzás – kód kiegészítése
+Adott kódrészlet:
+
+```python
+if abs(self.delta) > 1e-3:
+    R = 
+    omega = 
+    R_left = math.sqrt((R - self.track/2)**2 + self.L**2)
+    R_right = math.sqrt((R + self.track/2)**2 + self.L**2)
+    v_left  = abs(omega) * R_left * math.copysign(1.0, self.v)
+    v_right = abs(omega) * R_right * math.copysign(1.0, self.v)
+else:
+    v_left = v_right = self.v
+
+# TODO: számítsa ki a szögsebességeket
+w_left = ...
+w_right = ...
+
+self.theta_fl += ...
+self.theta_fr += ...
+```
+
+### 5. TF transzformáció kiegészítése
+Adott kódrészlet:
+
+```python
+tw = TransformStamped()
+tw.header.frame_id = 'base_link'
+tw.child_frame_id = 'left_wheel'
+
+# TODO: pozíció és forgatás
+tw.transform.translation.x = ...
+tw.transform.translation.y = ...
+qroll = tf_transformations.quaternion_from_euler(0, ..., 0)
+tw.transform.rotation.x, tw.transform.rotation.y, tw.transform.rotation.z, tw.transform.rotation.w = qroll
+```
+
+**Feladat:** töltse ki a fordítást és a forgatást a bal kerékhez.
+
+---
+
+# Megoldások
+
+### 3. feladat – Differenciálhajtás: kerék szögsebessége
+
+**Kitöltendő rész helyes megoldása:**
+```python
+v_l = self.v - (self.track/2.0)*self.omega
+v_r = self.v + (self.track/2.0)*self.omega
+
+w_l = v_l / self.r
+w_r = v_r / self.r
+
+self.theta_l += w_l * self.dt
+self.theta_r += w_r * self.dt
+```
+
+**Magyarázat:**  
 A kerék peremének lineáris sebessége és a szögsebessége között a kapcsolat:  
-
-$$
-v = \omega \cdot r \quad \Rightarrow \quad \omega = \frac{v}{r}
-$$
-
-Az integráció:  
-
-$$
-\theta \leftarrow \theta + \omega \cdot dt
-$$
+$v = \omega \cdot r \;\;\Rightarrow\;\; \omega = v / r$.  
+A szögelfordulásokat Euler-lépéssel integráljuk:  
+$\theta \leftarrow \theta + \omega \cdot dt$.
 
 ---
 
-### 4. feladat – Ackermann hajtás
+### 4. feladat – Ackermann-kormányzás: első kerekek szögsebessége
 
-Kanyarban a belső és külső első kerék különböző sugarú pályán mozog.  
-A szögsebesség számítása:  
+**Kitöltendő rész helyes megoldása:**
+```python
+if abs(self.delta) > 1e-3:
+    R = self.L / math.tan(self.delta)
+    omega = self.v / R
+    R_left = math.sqrt((R - self.track/2)**2 + self.L**2)
+    R_right = math.sqrt((R + self.track/2)**2 + self.L**2)
+    v_left  = abs(omega) * R_left * math.copysign(1.0, self.v)
+    v_right = abs(omega) * R_right * math.copysign(1.0, self.v)
+else:
+    v_left = v_right = self.v
 
-$$
-\omega_\text{kerék} = \frac{v_\text{kerék}}{r}
-$$
+w_left  = v_left  / self.r
+w_right = v_right / self.r
 
-Integráció:  
+self.theta_fl += w_left  * self.dt
+self.theta_fr += w_right * self.dt
+```
 
-$$
-\theta \leftarrow \theta + \omega_\text{kerék} \cdot dt
-$$
+**Magyarázat:**  
+Kanyarban a belső és külső első kerék különböző sugarú pályán mozog, ezért a lineáris sebességük eltér.  
+A szögsebesség: $\omega = v / r$, majd idő szerint integráljuk.
 
 ---
 
-### 5. feladat – TF transzformáció
+### 5. feladat – TF transzformáció kiegészítése (bal kerék példa, differenciál)
 
-A bal kerék helyzete:  
+**Kitöltendő rész helyes megoldása:**
+```python
+tw.transform.translation.x = 0.0
+tw.transform.translation.y = self.track / 2.0
 
-$$
-x = 0, \quad y = +\tfrac{\text{track}}{2}
-$$
+qroll = tf_transformations.quaternion_from_euler(0, self.theta_l, 0)
+tw.transform.rotation.x, tw.transform.rotation.y, tw.transform.rotation.z, tw.transform.rotation.w = qroll
+```
 
-A jobb kerék esetén:  
-
-$$
-y = -\tfrac{\text{track}}{2}
-$$
-
-A kerék forgása a helyi y tengely körül történik:  
-
+**Megjegyzés:**  
+- A bal kerék laterális eltolása $+\tfrac{\text{track}}{2}$, a jobb keréké $-\tfrac{\text{track}}{2}$.  
+- A gördülés a helyi y tengely körüli forgatásnak felel meg, ezért:  
 `q = quaternion_from_euler(0, θ, 0)`
-
-
