@@ -1,1 +1,3 @@
-Welcome to the lab_examples wiki!
+This repository contains the basic principles of mobile robotics using hands-on examples prepared to be used on a mobile robot with Ackermann-steering. Most examples are compatible with ROS 2 Jazzy. 
+
+Ez a kódtár a mobil robotika alapvető elveit vezeti be kézzelfogható példákon keresztül, amelyek Ackermann-kormányzású mobil roboton futtathatók. A példák többsége kompatibilis az ROS 2 Jazzy disztribúciójával.
