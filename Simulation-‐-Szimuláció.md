@@ -19,6 +19,7 @@ sudo apt-get install gz-harmonic
 ```
 sudo apt install ros-jazzy-ros-gz-sim
 sudo apt install ros-jazzy-ros-bridge ros-jazzy-ros-gz-image
+sudo apt install ros-jazzy-rviz-2d-overlay*
 ```
 
 # Wheeltec RosBot szimuláció telepítése
@@ -45,4 +46,10 @@ export GZ_SIM_RESOURCE_PATH=$HOME/ros2_ws/install/robotverseny_description/share
 ros2 launch robotverseny_bringup roboworks.launch.py
 ```
 
+Másik terminálból:
+```
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 2.5, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: -0.01}}"
+```
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r /cmd_vel:=/cmd_vel
+```
 
