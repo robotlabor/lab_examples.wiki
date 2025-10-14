@@ -18,7 +18,7 @@ sudo apt-get install gz-harmonic
 
 ```
 sudo apt install ros-jazzy-ros-gz-sim
-sudo apt install ros-jazzy-ros-bridge ros-jazzy-ros-gz-image
+sudo apt install ros-jazzy-ros-gz-bridge ros-jazzy-ros-gz-image
 sudo apt install ros-jazzy-rviz-2d-overlay*
 ```
 
