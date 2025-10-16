@@ -27,6 +27,7 @@ sudo apt install ros-jazzy-rviz-2d-overlay*
 ```
 cd ~/ros2_ws/src
 git clone https://github.com/robotverseny/robotverseny_gazebo24
+cd robotverseny_gazebo24
 git checkout jazzy
 ```
 
@@ -43,6 +44,8 @@ export GZ_SIM_RESOURCE_PATH=$HOME/ros2_ws/install/robotverseny_description/share
 
 # Szimuláció futtatása
 ```
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
 ros2 launch robotverseny_bringup roboworks.launch.py
 ```
 
